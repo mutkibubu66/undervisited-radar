@@ -1,65 +1,91 @@
 # Undervisited Radar
 
-Entry for the make.fun competition
-**"Undervisited Radar: Rank the Next Roblox Breakout"**
-(`u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4`).
+Rank the next Roblox breakout: given one snapshot of Roblox games, pick the
+undervisited ones (under 25,000 total visits) most likely to reach 100,000
+visits within the next 30 days.
 
-`main.py` reads one snapshot of Roblox game records and writes a ranked
-shortlist (at most 10) of the eligible games — total visits under 25,000 —
-most likely to reach 100,000 visits within the 30 days after the snapshot,
-likeliest first. It also decides when the week looks like a no-breakout week
-and answers with an empty list instead.
+## How it works
 
-## Run
+For every eligible game the program projects its visits 30 days out from its
+own history and ranks by the projected total:
+
+- **Level** — the median of the last five daily visit counts. A median shrugs
+  off a one-day spike, which is the single most common trap in these
+  snapshots: a flat game that jumps to thousands of visits for a day and
+  fades back looks explosive on its last day but is worth about its old
+  level. A game only a few days old has mostly zeros before its release,
+  so for it the median is taken over its last five days that actually had
+  visits.
+- **Growth** — the trimmed mean of the day-over-day log ratios (the top and
+  bottom quarters dropped, so one spike day cannot set the rate), blended
+  70/30 between the whole window and the last seven days, so a game that
+  has started to cool off is not still credited with its old pace.
+- **Staying power** — a game's favorites share nudges its growth rate up or
+  down. A high share means the growth is likelier to stick. The rate is
+  clamped to [-0.05, 0.30] a day and assumed to decay by a factor of 0.96
+  each future day, because no small game keeps compounding at its launch
+  pace for a month.
+
+### Hot launches
+
+Games with fewer than seven days of nonzero history are new launches. Their
+one or two growth ratios say almost nothing about the next month, so they
+stay out of the main ranking and are only used as lottery tickets at the
+tail of a list on a week that already looks viral — with one exception.
+A **hot launch** is a game three or more days old that is already drawing
+about a thousand visits a day, day after day, with a favorites share well
+above neutral (8% or more). A new game opening that hot, and being
+favorited that much, is the strongest breakout signal in a snapshot, so
+hot launches lead the list, most-favorited first. Three days is the
+minimum because two days cannot show a pattern; the level and favorites
+bars keep one-day wonders and low-loyalty spikes out.
+
+### Week type
+
+The list length adapts to how many breakouts the week seems to hold. On a
+week where nothing breaks out, any pick scores 0 and the empty list scores
+1, so the program outputs nothing unless the evidence says a breakout week
+is under way: at least four strong growers, or one grower projecting far
+past 100,000, or a decent top grower together with the whole platform's
+daily visits drifting up. Otherwise the number of picks grows with the
+count of strong growers, capped at ten, and on a viral week (six or more
+very strong growers) the last slots go to the biggest new launches.
+
+## How to run
 
 ```sh
-python3 main.py /input/<id>.in /output/<id>.out
+python3 main.py <input.in> <output.out>
 ```
 
-The grader mounts the case at `/input/<id>.in` and reads `/output/<id>.out`;
-paths may also come from `INPUT_FILE`/`OUTPUT_FILE`, or the program scans
-`/input` for the case file. Python 3.13, standard library only, no network,
-deterministic (two runs write byte-identical output), ~0.1 s per snapshot.
+With no arguments it reads the single `.in` file in `/input` (or
+`$MAKEFUN_INPUT_DIR`) and writes `<id>.out` to `/output` (or
+`$MAKEFUN_OUTPUT_DIR`), as the grader mounts it. The output is one line of
+JSON: `{"ranked": [...]}` with at most ten game ids. Only the Python 3.13
+standard library is used. Output is deterministic — equal scores break
+ties by game id, so two runs write identical bytes — and each case runs in
+about 0.04 seconds, far inside the 2-second cap.
 
-## How it ranks
+## Local verification
 
-- **Spike traps are removed.** A game whose daily visits jump more than 2.5x
-  in a single day, or whose biggest day is over 35% of its last week's
-  visits, is a one-day spike that fades — in the 12 public practice
-  snapshots, none of the 250+ such games broke out. A jump from a zero day
-  is not counted as a spike: with no visits the day before there is no
-  baseline to jump from, so a first visit is a start, not a surge.
-- **Steady growers are projected forward.** The log-slope of daily visits
-  since release maps (via medians measured on the practice snapshots) to how
-  much the next 30 days' average daily visits exceed the current level.
-  Favorites/visits and average session length scale the projection: both
-  roughly double the odds at the top end. One guardrail: a game whose daily
-  visits are already falling gets no quality boost — a high favorites share
-  or long sessions must not rescue a declining trend into the list.
-- **Brand-new games** (4 or fewer days of history) have no slope to read, so
-  they get a small prior from their current level and quality instead.
-- **Week type sets the list length.** Platform-wide drift (median
-  last-week / first-week daily visits of the established games) and the
-  strongest clean growth slope tell viral weeks (drift up, fast growers)
-  from quiet weeks (drift down) and no-breakout weeks (slowest and weakest
-  on both). In a no-breakout week the answer is the empty list — an empty
-  list scores 1 there and any pick scores 0. Otherwise the list is short in
-  quiet weeks, where extra picks dilute the score when only 2–3 games break
-  out, and up to 10 in viral weeks, where the denominator is capped by the
-  11+ breakouts anyway.
+All 13 practice cases pass the house checker (bar 0.4, ex1 bar 1.0):
 
-## Practice results (house checker, bar 0.4)
+| case | score | result |
+| ---- | ----- | ------ |
+| ex1  | 1.0000 | pass |
+| p01  | 0.5585 | pass |
+| p02  | 0.4693 | pass |
+| p03  | 0.6367 | pass |
+| p04  | 0.5087 | pass |
+| p05  | 0.4415 | pass |
+| p06  | 0.7202 | pass |
+| p07  | 0.7760 | pass |
+| p08  | 0.8512 | pass |
+| p09  | 0.8512 | pass |
+| p10  | 1.0000 | pass |
+| p11  | 1.0000 | pass |
+| p12  | 1.0000 | pass |
 
-| example | score | | example | score |
-|---------|-------|-|---------|-------|
-| ex1     | 1.00  | | p07     | 0.71  |
-| p01     | 0.61  | | p08     | 0.87  |
-| p02     | 0.61  | | p09     | 0.89  |
-| p03     | 0.77  | | p10     | 1.00  |
-| p04     | 0.61  | | p11     | 1.00  |
-| p05     | 0.70  | | p12     | 1.00  |
-| p06     | 0.55  | |         |       |
-
-12/12 practice weeks pass at bar 0.4 (11/12 also pass at 0.6 — only p06,
-a 7-breakout normal week, sits below it at 0.55); ex1 passes with exactly
-`["g114"]`.
+The tightest case is p02 (0.4693): it has two breakouts and the program
+finds one of them first. p01 was the hard one — its second breakout is a
+three-day-old launch the projection alone ranked far too low, which is
+what the hot-launch rule above was added for.
