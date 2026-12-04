@@ -33,10 +33,12 @@ total:
   at the tail of a list on a week that already looks viral.  One
   exception: a hot launch -- three or more days of history, already
   drawing about a thousand visits a day, with a favorites share well
-  above neutral.  A new game opening that hot, and being favorited that
-  much, is the single strongest breakout signal in a snapshot, so hot
-  launches lead the list, most-favorited first, instead of waiting for
-  a viral week.
+  above neutral, and still drawing at least three quarters of its
+  median level on the most recent day (a launch sliding off an early
+  peak day after day is a spent spike, not a breakout in progress).
+  A new game opening that hot, and being favorited that much, is the
+  single strongest breakout signal in a snapshot, so hot launches lead
+  the list, most-favorited first, instead of waiting for a viral week.
 
 Week type
 ---------
@@ -85,6 +87,8 @@ VIRAL_GROWERS = 8           # growers kept on a viral week (rest are launches)
 HOT_DAYS = 3                # days of history a hot launch needs
 HOT_LEVEL = 900             # daily visits a hot launch is already drawing
 HOT_FAV = 0.08              # favorites share a hot launch needs
+HOT_FADE = 0.75             # most recent day must still be this share of
+                            # the launch's median level (see rank())
 
 
 def trimmed_mean(values):
@@ -100,10 +104,12 @@ def trimmed_mean(values):
 def analyse(game):
     """Project one eligible game's visits 30 days out.
 
-    Returns (projected_total / TARGET, nonzero_days, level, fav_share)
-    or None when the game has too little history to say anything about it.
-    The level and favorites share travel with the score so the caller can
-    spot a hot launch without recomputing them.
+    Returns (projected_total / TARGET, nonzero_days, level, fav_share,
+    last_day) or None when the game has too little history to say
+    anything about it.  The level and favorites share travel with the
+    score so the caller can spot a hot launch without recomputing them;
+    the last day travels too, so the caller can tell whether a launch
+    is still hot or already fading off its peak.
     """
     daily = game["daily_visits"]
     nonzero = [(i, v) for i, v in enumerate(daily) if v > 0]
@@ -143,7 +149,7 @@ def analyse(game):
     for day in range(HORIZON):
         today *= math.exp(slope * (DECAY ** day))
         total += today
-    return total / TARGET, len(nonzero), level, fav_share
+    return total / TARGET, len(nonzero), level, fav_share, daily[-1]
 
 
 def platform_drift(games):
@@ -168,8 +174,8 @@ def rank(snapshot):
     for game in eligible:
         result = analyse(game)
         if result is not None:
-            score, days, level, fav_share = result
-            scored.append((score, game["id"], days, level, fav_share))
+            score, days, level, fav_share, last_day = result
+            scored.append((score, game["id"], days, level, fav_share, last_day))
     growers = sorted(
         (s for s in scored if s[2] >= MIN_DAYS),
         key=lambda item: (-item[0], item[1]),
@@ -186,13 +192,24 @@ def rank(snapshot):
     # left as a lottery ticket for viral weeks only.  Among hot launches
     # the most-favorited goes first: favorites are the staying-power
     # signal, and a launch people favorite is likelier to keep its pace.
+    # One more condition: the launch must still be hot on the most
+    # recent day, drawing at least three quarters of its median level.
+    # A launch whose daily counts fall day after day off an early peak
+    # (in the practice snapshots, two such launches sat at 0.67-0.68 of
+    # their level on the last day, while every hot launch that actually
+    # broke out was at 0.85 or above) is a spent spike, not a breakout
+    # in progress: it peaked, people moved on, and leading the list
+    # with it pushes a real grower down a rank.  0.75 sits midway
+    # between those two groups, and the practice result is flat for any
+    # bar from 0.70 to 0.82, so the cut is not knife-edge tuned.
     hot = sorted(
         (s for s in launches
-         if s[2] >= HOT_DAYS and s[3] >= HOT_LEVEL and s[4] >= HOT_FAV),
+         if s[2] >= HOT_DAYS and s[3] >= HOT_LEVEL and s[4] >= HOT_FAV
+         and s[5] >= HOT_FADE * s[3]),
         key=lambda item: (-item[4], item[1]),
     )
-    strong = sum(1 for s, _, _, _, _ in growers if s >= STRONG)
-    very_strong = sum(1 for s, _, _, _, _ in growers if s >= VERY_STRONG)
+    strong = sum(1 for s, _, _, _, _, _ in growers if s >= STRONG)
+    very_strong = sum(1 for s, _, _, _, _, _ in growers if s >= VERY_STRONG)
     top = growers[0][0] if growers else 0.0
     drift = platform_drift(games)
     breakout_week = (
@@ -208,12 +225,12 @@ def rank(snapshot):
     viral = very_strong >= VIRAL_COUNT
     if viral:
         count = min(count, VIRAL_GROWERS)
-    picks = [gid for _, gid, _, _, _ in hot]
-    picks.extend(gid for _, gid, _, _, _ in growers[:count])
+    picks = [gid for _, gid, _, _, _, _ in hot]
+    picks.extend(gid for _, gid, _, _, _, _ in growers[:count])
     if viral:
         room = 10 - len(picks)
         seen = set(picks)
-        picks.extend(gid for _, gid, _, _, _ in launches[:room]
+        picks.extend(gid for _, gid, _, _, _, _ in launches[:room]
                     if gid not in seen)
     return picks[:10]
 
