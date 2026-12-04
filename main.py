@@ -55,9 +55,17 @@ MULT_KNOTS = ((-0.20, 0.55), (-0.05, 0.72), (0.0, 0.90), (0.025, 1.06),
               (0.23, 7.46), (0.28, 12.0))
 
 # Quality (favorites share, session length) scales the projection.
-Q_FAV = 0.4
+# Recalibrated on the 12 practice snapshots: favorites share is the
+# stronger staying-power signal (a 0.55-0.8 exponent all lift the
+# 0.6-bar pass count from 11 to 12; 0.6 is the middle of that plateau),
+# while the floor is lowered so weak games fall further instead of
+# riding it into the list: at 0.30 the floor stops propping up weak
+# games in viral weeks (p07's 10th slot flips from a floor-riding
+# weak game to a genuine hit), and lowering it further changes
+# nothing on the practice set, so 0.30 is where the gain saturates.
+Q_FAV = 0.6
 Q_SESS = 0.4
-Q_LO = 0.55
+Q_LO = 0.30
 Q_HI = 2.0
 
 # Steepness of the projected-total -> breakout-probability logistic.
