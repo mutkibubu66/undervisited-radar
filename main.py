@@ -134,7 +134,13 @@ def features(game):
         spike = max(week) / (sum(week) + 1)
     jump = 1.0
     for i in range(1, m):
-        r = act[i] / max(1, act[i - 1])
+        if act[i - 1] == 0:
+            # No baseline to jump from: a zero day (launch day, or a day
+            # with no visits) followed by visits is a start, not a spike.
+            # Dividing by max(1, 0) would read any first visit as a huge
+            # jump and wrongly filter a legitimate launch out entirely.
+            continue
+        r = act[i] / act[i - 1]
         if r > jump:
             jump = r
     visits = game.get("visits") or 0
@@ -184,6 +190,15 @@ def rank(snapshot):
             continue
         q = quality(f)
         if f["m"] > NEW_DAYS:
+            if f["slope"] < 0:
+                # Fading game: quality must not rescue a declining trend.
+                # A high favorites share / long sessions on a game whose
+                # daily visits are already falling inflated its projection
+                # (p06's g9671: slope -0.037, pr 0.43 on quality alone,
+                # and the near-misses in the quiet weeks p01/p02 sit at
+                # 0.28-0.29 on the same pattern); cap the boost at neutral
+                # so only genuine growth carries a game into the list.
+                q = min(q, 1.0)
             if f["slope"] > smax:
                 smax = f["slope"]
             mult = interp(f["slope"], MULT_KNOTS)
